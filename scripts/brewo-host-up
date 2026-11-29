@@ -1,0 +1,54 @@
+#!/bin/sh
+# Keep a terminal-owned Brewo host bridge on 127.0.0.1:19877 and pair it with
+# the HAP. The app-uid bridge spawned by the HAP cannot enumerate hdc targets,
+# so device deployment state needs a bridge running as the terminal user.
+#
+# Add one line to ~/.shellrc (use the installed absolute path):
+#   nohup "$HOME/.harmonybrew/bin/brewo-host-up" >/dev/null 2>&1 &
+set -eu
+
+HOME_DIR=${HOME:-/storage/Users/currentUser}
+BREW_HOST="$HOME_DIR/.harmonybrew/bin/brewo-host"
+CACHE=/data/storage/el2/base/cache
+LOG="$CACHE/brewo-host-terminal.log"
+PIDFILE="$CACHE/brewo-host-terminal.pid"
+
+ready() {
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 http://127.0.0.1:19877/ready 2>/dev/null || echo 000)
+  [ -n "$code" ] && [ "$code" != "000" ]
+}
+
+alive() {
+  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+if alive && ready; then
+  exit 0
+fi
+
+# Replace a bridge started by the HAP or a previous owner of this port.
+for pid in $(ps -ef | awk '/[b]rewo-host\.py/ { print $2 }'); do
+  kill "$pid" 2>/dev/null || true
+done
+sleep 1
+
+: > "$LOG"
+TMPDIR="$CACHE" nohup "$BREW_HOST" >>"$LOG" 2>&1 &
+echo $! > "$PIDFILE"
+
+for _ in $(seq 1 30); do
+  ready && break
+  sleep 0.5
+done
+if ! ready; then
+  echo "brewo-host did not become ready; see $LOG" >&2
+  exit 1
+fi
+
+# Push our token into the HAP's private files dir. A HAP that is not running
+# yet will read it on its next request. Failure is non-fatal: the bridge is
+# still useful for package operations.
+if ! TMPDIR="$CACHE" "$BREW_HOST" --pair; then
+  echo "brewo-host is up but HAP pairing failed; rerun after Brewo launches" >&2
+fi
+echo "brewo-host ready as uid $(id -u), pid $(cat "$PIDFILE")"
