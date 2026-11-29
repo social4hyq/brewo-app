@@ -4,6 +4,7 @@ import common from '@ohos.app.ability.common';
 import { Sidebar, ConsolePanel, Page } from '../components/Shell';
 import { InstalledPage, UpgradesPage, DiscoverPage } from '../components/PackagePages';
 import { ServicesPage, DoctorPage, ConfigurationPage } from '../components/OtherPages';
+import { DesktopApp, DesktopAppsPage, parseDesktopAppsState } from '../components/DesktopAppsPage';
 import {
   parseInfoJson, parseDoctorJson, parseConfig, parseInstalledCasks,
   LivePkg, DoctorResult, ConfigItem, InstalledCask,
@@ -32,6 +33,12 @@ struct Index {
   @State consoleText: string = '$ brew …\n→ 正在读取实时数据…';
   @State harborServices: HarborService[] = [];
   @State harborLoaded: boolean = false;
+  @State desktopApps: DesktopApp[] = [];
+  @State desktopPending: number = 0;
+  @State desktopLoaded: boolean = false;
+  @State desktopLoading: boolean = false;
+  @State desktopError: string = '';
+  @State desktopActionError: string = '';
   // 写任务状态
   @State taskPhase: string = '';   // '' 空闲 | 'running' | 'done' | 'failed' | 'cancelled'
   @State taskLabel: string = '';
@@ -122,11 +129,35 @@ struct Index {
     });
   }
 
-  private async runWrite(label: string, args: string[], refreshInventory: boolean = true): Promise<void> {
+  private loadDesktopApps(preserveConsole: boolean = false): void {
+    this.desktopLoading = true;
+    if (!preserveConsole) this.desktopActionError = '';
+    this.runJob(['ohos-app', 'state'], 'desktop-apps', (out: string, succeeded: boolean) => {
+      const parsed = succeeded ? parseDesktopAppsState(out) : undefined;
+      if (parsed !== undefined) {
+        this.desktopApps = parsed.apps;
+        this.desktopPending = parsed.pending;
+        this.desktopError = '';
+      } else {
+        this.desktopError = succeeded ? '桌面应用状态格式无效，详情见控制台。' :
+          (out.length > 0 ? out : '读取桌面应用状态失败，请刷新重试。');
+      }
+      this.desktopLoaded = true;
+      this.desktopLoading = false;
+      if (!preserveConsole) {
+        this.consoleText = '$ ohos-app state\n' + (parsed !== undefined ?
+          '✓ 已读取 ' + parsed.apps.length + ' 个桌面应用，' + parsed.pending + ' 个待部署' :
+          '✕ 无法读取桌面应用状态\n' + out);
+      }
+    });
+  }
+
+  private async runWrite(label: string, args: string[], refreshInventory: boolean = true,
+    executable: string = 'brew'): Promise<void> {
     if (this.taskPhase === 'running') return;
     this.taskLabel = label;
     this.taskPhase = 'running';
-    const command = '$ brew ' + args.join(' ');
+    const command = '$ ' + executable + ' ' + args.join(' ');
     this.consoleText = command + '\n→ 执行中…';
     try {
       this.writeJob = await startJob(args);
@@ -161,6 +192,19 @@ struct Index {
     await this.runWrite('安装 ' + pkg.displayName, ['install', '--' + pkg.kind, pkg.fullName]);
     return this.taskPhase;
   }
+
+  private async installDesktopApp(app: DesktopApp, basic: boolean, start: boolean): Promise<void> {
+    if (this.taskPhase === 'running') return;
+    const args = ['ohos-app', 'install', app.id];
+    if (basic) args.push('--variant', 'basic');
+    if (start) args.push('--start');
+    this.desktopActionError = '';
+    await this.runWrite('部署 ' + (app.id.split('/').pop() ?? app.id), args, false, 'ohos-app');
+    if (this.taskPhase === 'failed') this.desktopActionError = '部署失败，详情见控制台。';
+    if (this.taskPhase === 'cancelled') this.desktopActionError = '部署已取消。';
+    this.loadDesktopApps(true);
+  }
+
   private doUpgrade(p: LivePkg): void {
     void this.runWrite('升级 ' + p.name, ['upgrade', '--formula', p.fullName || p.name]);
   }
@@ -224,7 +268,7 @@ struct Index {
   build() {
     Column({ space: 0 }) {
       Row({ space: 0 }) {
-        Sidebar({ current: this.current, upgradeCount: this.upgradeCount() })
+        Sidebar({ current: this.current, upgradeCount: this.upgradeCount(), desktopCount: this.desktopPending })
 
         Column({ space: L.md }) {
           Column() {
@@ -252,6 +296,13 @@ struct Index {
                   this.current = Page.Installed;
                 },
               })
+            } else if (this.current === Page.DesktopApps) {
+              DesktopAppsPage({ apps: this.desktopApps, pending: this.desktopPending, loaded: this.desktopLoaded,
+                loading: this.desktopLoading, errorHint: this.desktopError, actionError: this.desktopActionError,
+                taskPhase: this.taskPhase, onRefresh: () => { this.loadDesktopApps(); },
+                onInstall: (app: DesktopApp, basic: boolean, start: boolean) => {
+                  void this.installDesktopApp(app, basic, start);
+                } })
             } else if (this.current === Page.Discover) {
               DiscoverPage({ installed: this.packages, installedCasks: this.casks, widthAvailable: this.workspaceWidth,
                 taskRunning: this.taskPhase === 'running',

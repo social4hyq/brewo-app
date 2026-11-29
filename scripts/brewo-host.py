@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Run Brewo's fixed Homebrew operations in the terminal's configuration context."""
+"""Run Brewo's fixed Homebrew and ohos-app operations in the terminal's configuration context.
+
+Two allowlisted command families share one job model: Homebrew package
+operations, and the desktop HAP deployment subset of ohos-app (state / install).
+"""
 
 import argparse
 import hmac
@@ -31,6 +35,11 @@ MAX_JOBS = 24
 MAX_OUTPUT = 16 * 1024 * 1024
 HOME = Path.home()
 BREW = HOME / ".harmonybrew/bin/brew"
+OHOS_APP = HOME / ".harmonybrew/bin/ohos-app"
+# Deploying these HAPs would replace the app or the service host that is
+# running this bridge, so they stay a terminal-only `ohos-app install`.
+SELF_DESKTOP = {"brewo-desktop", "harbor-desktop"}
+VARIANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 def command_type(arguments):
@@ -68,6 +77,62 @@ def valid_trust_target(target, segments):
     return len(target) <= 256 and PACKAGE.fullmatch(target) and len(target.split("/")) == segments
 
 
+def valid_desktop_id(target):
+    """A short or canonical desktop formula id, never a path or another package."""
+    return (len(target) <= 256 and PACKAGE.fullmatch(target) and target.count("/") in (0, 2)
+            and target.split("/")[-1].endswith("-desktop")
+            and not target.lower().endswith((".rb", ".json"))
+            and all(segment not in (".", "..") for segment in target.split("/")))
+
+
+def ohos_app_operation(arguments):
+    """Allow only the desktop deployment subset of ohos-app.
+
+    state is a read-only deployment report; install is an explicit, foreground
+    deployment. Device selection, signing profiles, uninstall and every other
+    subcommand stay in the terminal.
+    """
+    command, rest = arguments[1], arguments[2:]
+    if command == "state":
+        if not rest or rest == ["--json"]:
+            return "read"
+        if valid_desktop_id(rest[0]) and rest[1:] in ([], ["--json"]):
+            return "read"
+        raise ValueError("Unsupported ohos-app operation")
+    if command == "install":
+        if not rest or not valid_desktop_id(rest[0]):
+            raise ValueError("Unsupported ohos-app operation")
+        if rest[0].split("/")[-1] in SELF_DESKTOP:
+            raise ValueError("Deploy the Brewo and Harbor HAPs from the Harmonybrew terminal")
+        options = rest[1:]
+        index = 0
+        while index < len(options):
+            if options[index] in ("--start", "--json"):
+                index += 1
+            elif (options[index] == "--variant" and index + 1 < len(options)
+                    and VARIANT.fullmatch(options[index + 1])):
+                index += 2
+            else:
+                raise ValueError("Unsupported ohos-app operation")
+        return "write"
+    raise ValueError("Unsupported ohos-app operation")
+
+
+def resolve_command(arguments):
+    """Return (executable, argv, kind) for an allowed operation.
+
+    ohos-app is a separate command family, not a brew subcommand: it is never
+    prefixed with the brew executable.
+    """
+    if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
+        raise ValueError("Invalid Homebrew arguments")
+    if arguments and arguments[0] == "ohos-app":
+        if len(arguments) < 2:
+            raise ValueError("Unsupported ohos-app operation")
+        return OHOS_APP, arguments[1:], ohos_app_operation(arguments)
+    return BREW, arguments, command_type(arguments)
+
+
 def brew_environment():
     keys = ("USER", "LOGNAME", "TMPDIR", "HOMEBREW_TEMP", "XDG_CONFIG_HOME", "HOMEBREW_XDG_CONFIG_HOME")
     env = {key: os.environ[key] for key in keys if os.environ.get(key)}
@@ -86,7 +151,7 @@ def read_output(path, limit):
 
 
 class Job:
-    def __init__(self, arguments, kind):
+    def __init__(self, executable, arguments, kind):
         self.kind = kind
         self.cancelled = False
         self.lock = threading.Lock()
@@ -97,7 +162,7 @@ class Job:
             with self.stdout.open("wb") as out, self.stderr.open("wb") as err:
                 # HarmonyOS shared storage presents new directories as owned by
                 # File Manager. Brew needs group access to traverse bottle snapshots.
-                self.process = subprocess.Popen([BREW, *arguments], cwd=HOME, env=brew_environment(),
+                self.process = subprocess.Popen([executable, *arguments], cwd=HOME, env=brew_environment(),
                                                 stdin=subprocess.DEVNULL, stdout=out,
                                                 stderr=err if kind == "read" else subprocess.STDOUT,
                                                 start_new_session=True, umask=0o022)
@@ -148,7 +213,7 @@ class Server(ThreadingHTTPServer):
         self.jobs_lock = threading.Lock()
 
     def start(self, arguments):
-        kind = command_type(arguments)
+        executable, argv, kind = resolve_command(arguments)
         with self.jobs_lock:
             if kind != "read" and any(job.kind != "read" and job.process.poll() is None
                                       for job in self.jobs.values()):
@@ -161,7 +226,7 @@ class Server(ThreadingHTTPServer):
                 else:
                     raise ValueError("Too many running Homebrew jobs")
             job_id = secrets.token_hex(16)
-            self.jobs[job_id] = Job(arguments, kind)
+            self.jobs[job_id] = Job(executable, argv, kind)
             return job_id
 
 

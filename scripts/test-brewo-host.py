@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Unit tests for the brewo-host command allowlist (no jobs are started)."""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location("brewo_host", Path(__file__).with_name("brewo-host.py"))
+HOST = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(HOST)
+
+
+class BrewOperations(unittest.TestCase):
+    def test_read_commands(self):
+        for arguments in (["info", "--installed", "--json=v2"], ["doctor", "--json"], ["config"]):
+            executable, argv, kind = HOST.resolve_command(arguments)
+            self.assertEqual((executable, argv, kind), (HOST.BREW, arguments, "read"))
+
+    def test_write_and_preview_commands(self):
+        self.assertEqual(HOST.resolve_command(["install", "--formula", "wget"])[2], "write")
+        self.assertEqual(HOST.resolve_command(["upgrade", "--dry-run", "--formula", "wget"])[2], "preview")
+        self.assertEqual(HOST.resolve_command(["uninstall", "--formula", "wget"])[2], "write")
+
+    def test_self_management_stays_in_the_terminal(self):
+        for name in ("brewo-app", "harbor-app"):
+            with self.assertRaises(ValueError):
+                HOST.resolve_command(["uninstall", "--formula", name])
+
+    def test_unsupported_brew_operation(self):
+        with self.assertRaises(ValueError):
+            HOST.resolve_command(["ohos-app-not-a-command"])
+        with self.assertRaises(ValueError):
+            HOST.resolve_command(["install", "wget"])
+        with self.assertRaises(ValueError):
+            HOST.resolve_command(["search", "wget"])
+
+
+class OhosAppState(unittest.TestCase):
+    def test_state_is_a_read_operation(self):
+        for arguments in (["ohos-app", "state"], ["ohos-app", "state", "--json"]):
+            executable, argv, kind = HOST.resolve_command(arguments)
+            self.assertEqual(executable, HOST.OHOS_APP)
+            self.assertEqual(argv, arguments[1:])
+            self.assertEqual(kind, "read")
+
+    def test_state_accepts_a_short_or_canonical_desktop_id(self):
+        for target in ("demo-desktop", "social4hyq/core/demo-desktop"):
+            _, argv, kind = HOST.resolve_command(["ohos-app", "state", target])
+            self.assertEqual(argv, ["state", target])
+            self.assertEqual(kind, "read")
+        _, argv, _ = HOST.resolve_command(["ohos-app", "state", "demo-desktop", "--json"])
+        self.assertEqual(argv, ["state", "demo-desktop", "--json"])
+
+    def test_state_rejects_other_commands_and_flags(self):
+        for arguments in (
+            ["ohos-app", "state", "demo-desktop", "--device", "tablet-1"],
+            ["ohos-app", "state", "demo-desktop", "extra"],
+            ["ohos-app", "state", "wget"],
+            ["ohos-app", "list"],
+            ["ohos-app", "info", "demo-desktop"],
+            ["ohos-app"],
+        ):
+            with self.assertRaises(ValueError, msg=str(arguments)):
+                HOST.resolve_command(arguments)
+
+
+class OhosAppInstall(unittest.TestCase):
+    def test_install_is_a_write_operation(self):
+        executable, argv, kind = HOST.resolve_command(["ohos-app", "install", "demo-desktop"])
+        self.assertEqual(executable, HOST.OHOS_APP)
+        self.assertEqual(argv, ["install", "demo-desktop"])
+        self.assertEqual(kind, "write")
+
+    def test_install_allows_variant_start_and_json(self):
+        _, argv, kind = HOST.resolve_command(
+            ["ohos-app", "install", "social4hyq/core/demo-desktop", "--variant", "acl", "--start", "--json"])
+        self.assertEqual(argv, ["install", "social4hyq/core/demo-desktop", "--variant", "acl", "--start", "--json"])
+        self.assertEqual(kind, "write")
+        _, argv, _ = HOST.resolve_command(["ohos-app", "install", "demo-desktop", "--json", "--variant", "basic"])
+        self.assertEqual(argv, ["install", "demo-desktop", "--json", "--variant", "basic"])
+
+    def test_install_rejects_device_selection_and_arbitrary_flags(self):
+        for arguments in (
+            ["ohos-app", "install", "demo-desktop", "--device", "tablet-1"],
+            ["ohos-app", "install", "demo-desktop", "--method", "sideload"],
+            ["ohos-app", "install", "demo-desktop", "--signing-profile", "other"],
+            ["ohos-app", "install", "demo-desktop", "--purge"],
+            ["ohos-app", "install", "demo-desktop", "--variant"],
+            ["ohos-app", "install", "demo-desktop", "--variant", "../etc"],
+            ["ohos-app", "install", "--variant", "acl"],
+            ["ohos-app", "install", "demo-desktop", "extra"],
+            ["ohos-app", "install", "../demo-desktop"],
+            ["ohos-app", "install", "demo-desktop.rb"],
+            ["ohos-app", "uninstall", "demo-desktop"],
+        ):
+            with self.assertRaises(ValueError, msg=str(arguments)):
+                HOST.resolve_command(arguments)
+
+    def test_brewo_and_harbor_haps_stay_in_the_terminal(self):
+        for target in ("brewo-desktop", "harbor-desktop",
+                       "social4hyq/core/brewo-desktop", "social4hyq/core/harbor-desktop"):
+            with self.assertRaises(ValueError, msg=target):
+                HOST.resolve_command(["ohos-app", "install", target])
+
+
+if __name__ == "__main__":
+    unittest.main()
