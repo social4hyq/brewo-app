@@ -4,14 +4,39 @@ import hilog from '@ohos.hilog';
 import { BusinessError } from '@ohos.base';
 import { APPEARANCE_STORAGE, Appearance, applyAppearance, loadAppearance } from '../theme/Appearance';
 import { configureBrewHost } from '../data/BrewHost';
+import brewoBridge from 'libbrewo_bridge.so';
 
 const TAG = 'Brewo';
+const HOST = '/storage/Users/currentUser/.harmonybrew/bin/brewo-host';
+const HOST_HOME = '/storage/Users/currentUser';
+const HOST_PATH = '/storage/Users/currentUser/.harmonybrew/bin:/usr/bin:/bin:/vendor/bin';
+const HOST_LOG = '/data/storage/el2/base/cache/brewo-host.log';
+const HOST_PID = '/data/storage/el2/base/cache/brewo-host.pid';
 
 export default class EntryAbility extends UIAbility {
   private appearance: Appearance = Appearance.System;
 
+  private startHost(): void {
+    const env: Record<string, string> = {
+      'HOME': HOST_HOME,
+      'USER': 'currentUser',
+      'PATH': HOST_PATH,
+      'TMPDIR': '/data/storage/el2/base/cache'
+    };
+    const envJson: string = JSON.stringify(env) as string;
+    try {
+      // Pair first: sends the host token into this HAP's private files dir.
+      brewoBridge.spawn(HOST, '["--pair"]', HOST_LOG, '', envJson);
+      // Then start the loopback host bridge; pidfile prevents duplicates.
+      brewoBridge.spawn(HOST, '[]', HOST_LOG, HOST_PID, envJson);
+    } catch (error) {
+      hilog.error(0x0000, TAG, 'Could not start Brewo host bridge');
+    }
+  }
+
   onCreate(): void {
     configureBrewHost(this.context.filesDir);
+    this.startHost();
     try {
       this.appearance = loadAppearance(this.context);
     } catch (error) {
