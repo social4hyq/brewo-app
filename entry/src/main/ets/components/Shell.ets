@@ -1,13 +1,14 @@
 import pasteboard from '@ohos.pasteboard';
 import { C, L, F } from '../theme/Tokens';
 
-export enum Page { Installed, Upgrades, Discover, Services, Doctor, Configuration }
+export enum Page { Installed, Upgrades, DesktopApps, Discover, Services, Doctor, Configuration }
 
 interface NavItem { page: Page; title: string; icon: string; }
 
 const NAV_ITEMS: NavItem[] = [
   { page: Page.Installed, title: '已安装', icon: '▣' },
   { page: Page.Upgrades, title: '升级', icon: '⇧' },
+  { page: Page.DesktopApps, title: '桌面应用', icon: '▱' },
   { page: Page.Discover, title: '发现', icon: '⌕' },
   { page: Page.Services, title: '服务', icon: '▤' },
   { page: Page.Doctor, title: 'Doctor 诊断', icon: '✚' },
@@ -22,6 +23,7 @@ export async function copyText(text: string): Promise<void> {
 export struct Sidebar {
   @Link current: Page;
   @Prop upgradeCount: number = 0;
+  @Prop desktopCount: number = 0;
 
   build() {
     Column({ space: 5 }) {
@@ -42,8 +44,10 @@ export struct Sidebar {
           Text(item.title).fontSize(F.body).fontWeight(FontWeight.Medium)
             .fontColor(this.current === item.page ? C.selectionInk : C.textSecondary)
             .layoutWeight(1)
-          if (item.page === Page.Upgrades && this.upgradeCount > 0) {
-            Text(this.upgradeCount.toString()).fontSize(F.caption2).fontColor(C.textPrimary)
+          if ((item.page === Page.Upgrades && this.upgradeCount > 0) ||
+            (item.page === Page.DesktopApps && this.desktopCount > 0)) {
+            Text(item.page === Page.Upgrades ? this.upgradeCount.toString() : this.desktopCount.toString())
+              .fontSize(F.caption2).fontColor(C.textPrimary)
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               .backgroundColor(C.brandTint).borderRadius(6)
           }
