@@ -1,6 +1,7 @@
 import UIAbility from '@ohos.app.ability.UIAbility';
 import window from '@ohos.window';
 import hilog from '@ohos.hilog';
+import http from '@ohos.net.http';
 import { BusinessError } from '@ohos.base';
 import { APPEARANCE_STORAGE, Appearance, applyAppearance, loadAppearance } from '../theme/Appearance';
 import { configureBrewHost } from '../data/BrewHost';
@@ -36,9 +37,38 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  // A host bridge started from the terminal runs as the terminal user and can
+  // reach hdc; the one spawned below runs as the app uid and cannot. Reuse an
+  // already running bridge so its pairing token is not overwritten by --pair.
+  private async hostAlive(): Promise<boolean> {
+    return new Promise<boolean>((resolve: (value: boolean) => void) => {
+      const client = http.createHttp();
+      client.request('http://127.0.0.1:19877/ready', {
+        method: http.RequestMethod.GET,
+        connectTimeout: 600,
+        readTimeout: 600,
+        usingProxy: false
+      }).then((response: http.HttpResponse) => {
+        client.destroy();
+        resolve(response.responseCode > 0); // 401 still means the bridge is up
+      }).catch(() => {
+        client.destroy();
+        resolve(false);
+      });
+    });
+  }
+
+  private async ensureHost(): Promise<void> {
+    if (await this.hostAlive()) {
+      hilog.info(0x0000, TAG, 'Reusing the running Brewo host bridge');
+      return;
+    }
+    this.startHost();
+  }
+
   onCreate(): void {
     configureBrewHost(this.context.filesDir);
-    this.startHost();
+    void this.ensureHost();
     try {
       this.appearance = loadAppearance(this.context);
     } catch (error) {

@@ -64,15 +64,25 @@ bash build-all.sh
 - 签名工程：`~/.app-installer/projects/com.social4hyq.brewo`
 - HAP 产物：`dist/brewo-signed.hap`
 
-### Harbor 托管 Harmonybrew 执行端
+### 终端侧 Harmonybrew 执行端
 
-安装版的 `brewo-app` formula 使用标准的 `service do`。安装程序一次性配对并将生成的 unit 注册到 Harbor。开发版可用同一方式装机并注册本地 unit：
+`brewo-host` 监听 `127.0.0.1:19877`。HAP 启动时会探测该端口：已有执行端就直接复用，否则才自行 spawn 一个。
+
+**建议由终端用户启动执行端**，因为 `hdc` 的 target 注册按 uid 隔离：HAP 自己 spawn 的执行端是 app uid，看不到 hdc 设备，导致「桌面应用」页只能显示「状态未知」。终端用户在 `hdc` 组，能正常查询设备。
+
+把下面一行加入 `~/.shellrc`（用实际安装路径），登录时自动启动并完成配对：
 
 ```sh
-BREWO_REGISTER_HARBOR=1 bash build-all.sh
+nohup "$HOME/.harmonybrew/bin/brewo-host-up" >/dev/null 2>&1 &
 ```
 
-在鸿蒙的应用启动管理中启用 Harbor 开机启动后，Brewo 可直接从桌面打开。执行端监听 `127.0.0.1:19877`。在 Brewo 的「配置 → Tap 信任」授权或撤销 tap 或 formula。Harmonybrew 将信任记录保存在 Harbor 私有目录中，HiShell 保持使用自己的配置。
+`brewo-host-up` 是幂等的：已有本用户的执行端就直接返回，否则替换旧进程、启动并把配对 token 送进 HAP 私有目录。手动执行也可以：
+
+```sh
+~/.harmonybrew/bin/brewo-host-up
+```
+
+在 Brewo 的「配置 → Tap 信任」授权或撤销 tap / formula。Harmonybrew 将信任记录保存在宿主用户配置中，HiShell 保持使用自己的配置。
 
 ## 数据文件
 
