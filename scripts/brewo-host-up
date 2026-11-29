@@ -23,6 +23,8 @@ alive() {
 }
 
 if alive && ready; then
+  # Re-pair on every run: a HAP reinstall can reset its private files dir.
+  TMPDIR="$CACHE" "$BREW_HOST" --pair || true
   exit 0
 fi
 
