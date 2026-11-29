@@ -21,7 +21,8 @@ export default class EntryAbility extends UIAbility {
       'HOME': HOST_HOME,
       'USER': 'currentUser',
       'PATH': HOST_PATH,
-      'TMPDIR': '/data/storage/el2/base/cache'
+      'TMPDIR': '/data/storage/el2/base/cache',
+      'XDG_CONFIG_HOME': HOST_HOME + '/.local/share'
     };
     const envJson: string = JSON.stringify(env) as string;
     try {
