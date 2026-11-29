@@ -103,5 +103,15 @@ class OhosAppInstall(unittest.TestCase):
                 HOST.resolve_command(["ohos-app", "install", target])
 
 
+class JobEnvironment(unittest.TestCase):
+    def test_ohos_app_receives_the_real_homebrew_prefix(self):
+        # ohos-app discovers desktop descriptors under $HOMEBREW_PREFIX/opt;
+        # without it the state report silently comes back empty.
+        env = HOST.brew_environment()
+        self.assertEqual(env["HOMEBREW_PREFIX"], str(HOST.BREW.parent.parent))
+        self.assertEqual(env["HOME"], str(HOST.HOME))
+        self.assertTrue(env["PATH"].startswith(str(HOST.BREW.parent)))
+
+
 if __name__ == "__main__":
     unittest.main()

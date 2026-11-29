@@ -138,6 +138,10 @@ def brew_environment():
     env = {key: os.environ[key] for key in keys if os.environ.get(key)}
     env.update(HOME=str(HOME), SHELL="/usr/bin/zsh", LANG="en_US.UTF-8", TERM="dumb",
                PATH=f"{BREW.parent}:{BREW.parent.parent}/sbin:/usr/bin:/bin:/usr/sbin:/sbin",
+               # brew derives its prefix from the executable, but ohos-app reads
+               # HOMEBREW_PREFIX and would otherwise look for desktop descriptors
+               # under /opt/homebrew and report none.
+               HOMEBREW_PREFIX=str(BREW.parent.parent),
                HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_ANALYTICS="1", HOMEBREW_NO_COLOR="1")
     return env
 
