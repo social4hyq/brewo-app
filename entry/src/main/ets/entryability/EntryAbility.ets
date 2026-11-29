@@ -22,7 +22,8 @@ export default class EntryAbility extends UIAbility {
       'USER': 'currentUser',
       'PATH': HOST_PATH,
       'TMPDIR': '/data/storage/el2/base/cache',
-      'XDG_CONFIG_HOME': '/data/storage/el2/base/cache'
+      'XDG_CONFIG_HOME': '/data/storage/el2/base/cache',
+      'BREWO_HAP_FILES_DIR': this.context.filesDir
     };
     const envJson: string = JSON.stringify(env) as string;
     try {

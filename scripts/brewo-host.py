@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import secrets
 import signal
 import subprocess
@@ -343,20 +344,30 @@ def main():
     else:
         path, token = pairing_file()
     if args.pair:
-        targets = subprocess.check_output(["hdc", "list", "targets"], text=True).splitlines()
-        local = [target.strip() for target in targets if re.fullmatch(r"127\.0\.0\.1:\d+", target.strip())]
-        if len(local) != 1:
-            parser.error("pairing requires one local HDC device")
         remote = "/data/storage/el2/base/haps/entry/files/brewo-host-token"
-        command = ["hdc", "-t", local[0], "file"]
-        sent = subprocess.check_output([*command, "send", "-b", BUNDLE, str(path), remote], text=True)
-        if "FileTransfer finish" not in sent:
-            parser.error("could not pair the Brewo HAP")
-        with tempfile.TemporaryDirectory(prefix="brewo-pair-") as scratch:
-            copy = Path(scratch) / "token"
-            subprocess.run([*command, "recv", "-b", BUNDLE, remote, str(copy)], check=True, stdout=subprocess.DEVNULL)
-            if not copy.is_file() or not hmac.compare_digest(copy.read_bytes(), path.read_bytes()):
+        hap_files = os.environ.get("BREWO_HAP_FILES_DIR")
+        if hap_files:
+            # Spawned by the HAP itself: write straight into its private files
+            # dir. HDC cannot enumerate the local target from this sandbox.
+            target = Path(hap_files) / "brewo-host-token"
+            shutil.copyfile(path, target)
+            target.chmod(0o600)
+            if not hmac.compare_digest(target.read_bytes(), path.read_bytes()):
                 parser.error("Brewo pairing could not be verified")
+        else:
+            targets = subprocess.check_output(["hdc", "list", "targets"], text=True).splitlines()
+            local = [target.strip() for target in targets if re.fullmatch(r"127\.0\.0\.1:\d+", target.strip())]
+            if len(local) != 1:
+                parser.error("pairing requires one local HDC device")
+            command = ["hdc", "-t", local[0], "file"]
+            sent = subprocess.check_output([*command, "send", "-b", BUNDLE, str(path), remote], text=True)
+            if "FileTransfer finish" not in sent:
+                parser.error("could not pair the Brewo HAP")
+            with tempfile.TemporaryDirectory(prefix="brewo-pair-") as scratch:
+                copy = Path(scratch) / "token"
+                subprocess.run([*command, "recv", "-b", BUNDLE, remote, str(copy)], check=True, stdout=subprocess.DEVNULL)
+                if not copy.is_file() or not hmac.compare_digest(copy.read_bytes(), path.read_bytes()):
+                    parser.error("Brewo pairing could not be verified")
         print("Brewo paired with the local host", flush=True)
         return
     def terminate(*_):
