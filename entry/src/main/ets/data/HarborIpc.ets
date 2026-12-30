@@ -20,12 +20,11 @@ export interface HarborService {
   timed: boolean;
 }
 
-function readToken(): string {
+async function readToken(): Promise<string> {
   try {
-    if (fileIo.accessSync(TOKEN_FILE)) {
-      for (const line of fileIo.readTextSync(TOKEN_FILE).split('\n')) {
-        if (line.startsWith('token=')) return line.substring(6).trim();
-      }
+    const config: string = await fileIo.readText(TOKEN_FILE);
+    for (const line of config.split('\n')) {
+      if (line.startsWith('token=')) return line.substring(6).trim();
     }
   } catch (e) { /* ignore */ }
   return '';
@@ -50,7 +49,7 @@ function logPath(app: HarborApp | undefined): string {
 
 // 查询 Harbor 服务列表；失败返回空数组（Harbor 未启动/未授权时优雅降级）
 export async function queryServices(): Promise<HarborService[]> {
-  const token = readToken();
+  const token: string = await readToken();
   if (token.length === 0) {
     hilog.warn(0x0000, TAG, 'no harbor token');
     return [];

@@ -16,7 +16,7 @@ export interface BrewJobStatus { exitCode: number | null; output: string; cancel
 async function request(path: string, method: http.RequestMethod, body?: StartRequest): Promise<string> {
   let token: string;
   try {
-    token = fileIo.readTextSync(tokenPath).trim();
+    token = (await fileIo.readText(tokenPath)).trim();
   } catch (error) {
     throw new Error('Brewo 尚未与本机宿主配对。');
   }
